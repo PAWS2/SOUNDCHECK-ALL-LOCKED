@@ -406,7 +406,7 @@ def live(d):
     log_ring(ring)
     try: scan_issues(db, ring, strip, target)
     except Exception: pass
-    out = {"ok": bool(m.DEMO or time.time() - m.last_rx[0] < 8), "conn": dict(m.conn, secs=round(time.time() - m.conn["lost"]) if m.conn.get("lost") else 0), "mic": bool(m.MIC), "micon": bool(m.audio["on"]), "room": dict(room),
+    out = {"ok": bool(m.DEMO or time.time() - m.last_rx[0] < 8), "conn": dict(m.conn, secs=round(time.time() - m.conn["lost"]) if m.conn.get("lost") else 0), "mic": bool(m.MIC), "micon": bool(m.audio["on"]), "room": dict(room), "pink": {"on": pink["on"], "out": pink["out"], "lvl": pink["lvl"]},
            "meters": meter_levels(), "lr": lr_levels(), "loud": loud_levels(), "actn": len(ACT), "ringlog": ring_list(), "issues": issue_list(), "eq": r1(eq_curve(strip)),
            "avg": [], "target": [], "bars": []}
     base, nb = m.STRIPS[strip]
@@ -686,6 +686,48 @@ def beep_test(d):
     print("Beep test played through", name, "at", level, "dB")
     return {"out": name}
 
+pink = {"on": False, "out": "", "lvl": None, "stop": False, "error": None}
+
+def pink_run(dev, level):
+    """Pink noise through the chosen output until stopped (or 10 minutes). Fades in over 3 seconds. Never louder than -15 dB."""
+    stream = None
+    try:
+        def make_cb(rate):
+            buf = pink_loop(rate=rate); pos = [0]; done = [0]; ramp = 3 * rate
+            def cb(out, frames, t, status):
+                idx = (pos[0] + np.arange(frames)) % len(buf); pos[0] += frames
+                r = np.minimum(1, (done[0] + np.arange(frames)) / ramp); done[0] += frames
+                out[:] = np.clip(buf[idx] * r * 10 ** (level / 20), -1, 1)[:, None]
+            return cb
+        stream, pink["out"] = open_out(dev, make_cb)
+        pink.update(on=True, lvl=level); print("Pink noise: playing through", pink["out"], "at", level, "dB")
+        t0 = time.time()
+        while not pink["stop"] and time.time() - t0 < 600: time.sleep(0.2)
+    except Exception as e:
+        pink["error"] = str(e)
+    finally:
+        if stream:
+            try: stream.stop(); stream.close()
+            except Exception: pass
+        pink["on"] = False; print("Pink noise: stopped")
+
+def pink_on(d):
+    if SIM: return {"out": ""}
+    if room["state"] == "running": raise ValueError("The room check is running. Stop it first.")
+    if pink["on"]: raise ValueError("Pink noise is already playing.")
+    level = max(-60.0, min(-15.0, float(d.get("level", -35))))
+    pink.update(stop=False, error=None, out="", lvl=None, on=False)
+    threading.Thread(target=pink_run, args=(d.get("device"), level), daemon=True).start()
+    for _ in range(60):
+        time.sleep(0.05)
+        if pink["on"] or pink["error"]: break
+    if pink["error"]: raise ValueError("Could not play pink noise: " + pink["error"])
+    return {"out": pink["out"], "lvl": pink["lvl"]}
+
+def pink_off(d):
+    pink["stop"] = True
+    return {}
+
 def room_run(dev, level):
     room.update(state="running", left=ROOM_SECS + 3, result=None, error=None, cancel=False, out="", lvl=None)
     m.reset_state()
@@ -720,6 +762,7 @@ def room_run(dev, level):
 
 def room_start(d):
     if room["state"] == "running": raise ValueError("The room check is already running.")
+    if pink["on"]: raise ValueError("Pink noise is playing. Stop it first, then start the room check.")
     if not SIM:
         if not m.audio["on"]: raise ValueError("Start listening first, using a measurement microphone placed where the audience sits.")
     level = max(-60.0, min(-15.0, float(d.get("level", -35))))
@@ -1006,7 +1049,7 @@ LIC.update(_lic_read())
 m.LOOPBACK_ONLY.update({"/api/licenceset", "/api/licenceclear"})     # only the computer itself may change the licence
 
 m.EXTRA.update({
-    "/api/beeptest": beep_test, "/api/licence": licence_api, "/api/licenceset": licence_set, "/api/licenceclear": licence_clear,
+    "/api/beeptest": beep_test, "/api/pinkon": pink_on, "/api/pinkoff": pink_off, "/api/licence": licence_api, "/api/licenceset": licence_set, "/api/licenceclear": licence_clear,
     "/api/pcm": mic_pcm, "/api/cal": cal_set, "/api/avgtime": avg_time, "/api/liveresp": live_response, "/api/issuesclear": issues_clear, "/api/micstop": mic_stop, "/api/micmac": mic_mac,
     "/api/live": live, "/api/preview": preview, "/api/ringmode": ringmode, "/api/gain": gain_check,
     "/api/gainset": gain_set, "/api/applycuts": apply_cuts, "/api/undo2": undo, "/api/undoall": undo_all, "/api/actlog": act_log,
@@ -1351,11 +1394,11 @@ body.licfree #licSum{border-color:var(--amber);color:var(--amber)}
 <div class=row2><button class=pri onclick=repPrint()>Print or save as PDF</button><button onclick=repSave()>Save report (.html)</button><button onclick=repCsv()>Save numbers (.csv)</button></div>
 <div class=mute style="font-size:11px">The report includes the graph, levels, loudness, the sound level log, line check, problems and changes made. Choose Save as PDF in the print window.</div></section>
 
-<section data-g=more class=panel id=aboutPanel><h3>About</h3><div><b>Sound Check</b> version 1.0 (build 1)</div><div class=mute id=codeRev>Code revision: R7 (21 Dec 2026): speaker test beep, room check messages, stereo output</div><div class=mute>Built by Darren Morgan.<br>&copy; 2026 Darren Morgan, PP Records UK. All rights reserved.<br>Not affiliated with, or endorsed by, Behringer, Midas or Music Tribe. Behringer, Midas and X Air are trademarks of their owners.</div></section>
+<section data-g=more class=panel id=aboutPanel><h3>About</h3><div><b>Sound Check</b> version 1.0 (build 1)</div><div class=mute id=codeRev>Code revision: R8 (22 Dec 2026): one-press pink noise, speaker test beep, room check messages</div><div class=mute>Built by Darren Morgan.<br>&copy; 2026 Darren Morgan, PP Records UK. All rights reserved.<br>Not affiliated with, or endorsed by, Behringer, Midas or Music Tribe. Behringer, Midas and X Air are trademarks of their owners.</div></section>
 <details data-g=more class=panel><summary>Room check with pink noise</summary>
 <div class=mute>Plays pink noise through the PA, so warn people first. Put a measurement microphone where the audience sits, start listening with Check this channel, and keep the fader down until you hear it at a safe level.</div>
 <div class=row><select id=odev></select><label class=ctl>Level <input id=olev type=number min=-60 max=-15 value=-35 style=width:4.5em> dB</label>
-<button onclick=beep() title="One beep through the chosen output, to check it works">Test speakers (1 beep)</button><button id=bRoom onclick=room()>Start room check (30 s)</button></div><div id=rm></div></details>
+<button onclick=beep() title="One beep through the chosen output, to check it works">Test speakers (1 beep)</button><button id=bPink onclick=pinkToggle() title="Plays pink noise through the chosen output until you press again (stops by itself after 10 minutes)">Play pink noise</button><button id=bRoom onclick=room()>Start room check (30 s)</button></div><div id=rm></div></details>
 <details data-g=more class=panel><summary>Saved sounds</summary>
 <div class=row><input type=text id=nm placeholder="Friday band"><input type=text id=nt placeholder="Notes: venue, mics"><button onclick=save()>Save</button></div>
 <div class=row><select id=list></select><button onclick=show()>Show settings for this channel</button><button onclick=exportIt()>Export one page</button></div>
@@ -1845,7 +1888,7 @@ const m=await api('live',{strip:ch.value,target:shape.value});if(!frozen){lastLi
 document.body.classList.toggle('miconly',!!m.mic);
 if(m.mic){dot.textContent='microphone only (no mixer)';dot.style.color='#ffb454'}else{const c=m.conn||{},nm=(c.name||c.model||'mixer')+(c.ip?' ('+c.ip+')':'');dot.textContent=m.ok?'connected: '+nm:(c.state=='searching'?'lost the mixer, reconnecting... '+c.secs+' s':'no reply from the mixer');dot.style.color=m.ok?'var(--good)':'#ff6b5e'}
 bad.style.display=m.ok?'none':'block';bad.textContent=(m.conn&&m.conn.state=='searching')?'Lost the mixer. Sound Check keeps asking, searches the network for it, and reads everything again by itself when it is back. Nothing is lost.':'The mixer is not answering. Check that this computer is on the same Wi-Fi as the mixer, that the IP address is right, and that Terminal is allowed under Local Network in System Settings.';
-mixOptions();mixMerge(m.ringlog);if(snapCmp!=null)snapRefresh();lrShow(m.lr);loudLast=m.loud||null;loudShow(m.loud);if(m.levels){splFeed(m.levels)}limCheck(m.levels);if(m.actn!=null&&m.actn!==actN){actN=m.actn;actRefresh()}levelShow(m);showMeters(m.meters);bandChips(m);ringLog(m.ringlog);issShow(m.issues||[]);roomShow(m.room);
+mixOptions();mixMerge(m.ringlog);if(snapCmp!=null)snapRefresh();lrShow(m.lr);loudLast=m.loud||null;loudShow(m.loud);if(m.levels){splFeed(m.levels)}limCheck(m.levels);if(m.actn!=null&&m.actn!==actN){actN=m.actn;actRefresh()}levelShow(m);showMeters(m.meters);bandChips(m);ringLog(m.ringlog);issShow(m.issues||[]);roomShow(m.room);pinkSync(m.pink);
 const kk=j.ring.map(r=>r.f).join();if(kk!==seen){seen=kk;fb.textContent=kk?'Ringing now:':'No feedback detected.';
 for(const r of j.ring){const b=el('button','Cut '+r.f+' Hz','hot');b.onclick=()=>{if(allow.checked)api('applycuts',A({strip:ch.value,cuts:[r]})).then(()=>say('Cut '+r.f+' Hz on '+ch.value));else say('Set a cut at '+r.f+' Hz on the mixer. Tick Allow changes to let this app do it.')};fb.append(b)}}
 draw()}catch(e){}finally{busy=false}}
@@ -2024,6 +2067,14 @@ async function licRemove(){try{LIC=await api('licenceclear',{});licMsg.textConte
 window.addEventListener('load',licLoad);setInterval(licLoad,600000);
 async function beep(){rm.textContent='';rm.append(el('div','Playing a short beep...','card warn'));try{const j=await api('beeptest',{device:odev.value?+odev.value:null,level:+olev.value});rm.textContent='';rm.append(el('div',(j.out?'Played a 1 kHz beep through: '+j.out+'.':'Demo: no sound is played here. On the real app this plays a beep.')+' If you heard nothing, raise the computer volume, check it is not muted, or choose another output.','card ok'))}catch(e){rm.textContent='';rm.append(el('div',String(e),'card warn'))}}
 window.addEventListener('error',e=>{let b=document.getElementById('jsErr');if(!b){b=document.createElement('div');b.id='jsErr';b.style.cssText='position:fixed;left:0;right:0;bottom:0;z-index:99;background:#7a2a24;color:#fff;padding:6px 10px;font:12px system-ui';document.body.append(b)}b.textContent='Page problem: '+e.message+' (line '+e.lineno+'). Tell Darren.'});
+let pinkOn=false;
+function pinkDraw(on,out,lvl){pinkOn=on;bPink.textContent=on?'Stop pink noise':'Play pink noise';bPink.className=on?'hot':'';if(on){rm.textContent='';rm.append(el('div','Playing pink noise through: '+out+' at '+lvl+' dB. Press Stop pink noise to end it. It fades in over 3 seconds. If you hear nothing, raise the computer volume or choose another output.','card warn'))}}
+async function pinkToggle(){if(pinkOn){try{await api('pinkoff',{})}catch(e){}pinkDraw(false);rm.textContent='';return}
+ rm.textContent='';rm.append(el('div','Starting pink noise...','card warn'));
+ try{const j=await api('pinkon',{device:odev.value?+odev.value:null,level:+olev.value});
+  if(!j.out){rm.textContent='';rm.append(el('div','Demo: no sound is played here. On the real app this plays pink noise until you press Stop.','card ok'));return}
+  pinkDraw(true,j.out,j.lvl)}catch(e){rm.textContent='';rm.append(el('div',String(e),'card warn'))}}
+function pinkSync(p){if(!p)return;if(pinkOn&&!p.on){pinkDraw(false);rm.textContent=''}else if(!pinkOn&&p.on)pinkDraw(true,p.out,p.lvl)}
 </script>"""
 
 m.run()
