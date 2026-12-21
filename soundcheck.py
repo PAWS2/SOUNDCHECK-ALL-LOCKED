@@ -615,10 +615,11 @@ def noise_check(d):
     return res
 
 # ---------- room check with pink noise ----------
-def pink_loop(seconds=10):
-    n = seconds * m.RATE
+def pink_loop(seconds=10, rate=None):
+    rate = int(rate or m.RATE)
+    n = seconds * rate
     spec = np.fft.rfft(np.random.randn(n))
-    f = np.fft.rfftfreq(n, 1 / m.RATE); f[0] = f[1]
+    f = np.fft.rfftfreq(n, 1 / rate); f[0] = f[1]
     x = np.fft.irfft(spec / np.sqrt(f), n)         # an exact loop, so it repeats without a click
     return x / np.sqrt(np.mean(x ** 2))
 
@@ -653,12 +654,26 @@ def room_run(dev, level):
     stream = None
     try:
         if not SIM:
-            buf = pink_loop(); pos = [0]; done = [0]; ramp = 3 * m.RATE
-            def cb(out, frames, t, status):
-                idx = (pos[0] + np.arange(frames)) % len(buf); pos[0] += frames
-                r = np.minimum(1, (done[0] + np.arange(frames)) / ramp); done[0] += frames
-                out[:] = np.clip(buf[idx] * r * 10 ** (level / 20), -1, 1)[:, None]
-            stream = m.sd.OutputStream(device=dev, channels=1, samplerate=m.RATE, callback=cb); stream.start()
+            def make_cb(buf, rate):
+                pos = [0]; done = [0]; ramp = 3 * rate
+                def cb(out, frames, t, status):
+                    idx = (pos[0] + np.arange(frames)) % len(buf); pos[0] += frames
+                    r = np.minimum(1, (done[0] + np.arange(frames)) / ramp); done[0] += frames
+                    out[:] = np.clip(buf[idx] * r * 10 ** (level / 20), -1, 1)[:, None]      # same sound on every output channel
+                return cb
+            tries = [(2, m.RATE), (1, m.RATE)]          # stereo first, then mono; then the output's own sample rate
+            try:
+                dd = m.sd.query_devices(dev, "output") if dev is not None else m.sd.query_devices(kind="output")
+                dr = int(dd.get("default_samplerate") or 0)
+                if dr and dr != m.RATE: tries += [(2, dr), (1, dr)]
+            except Exception: pass
+            last = None
+            for nch, rate in tries:
+                try:
+                    stream = m.sd.OutputStream(device=dev, channels=nch, samplerate=rate, callback=make_cb(pink_loop(rate=rate), rate)); stream.start(); last = None; break
+                except Exception as e:
+                    last = e; stream = None
+            if last is not None: raise last
             try:
                 di = m.sd.query_devices(dev, "output") if dev is not None else m.sd.query_devices(kind="output")
                 room["out"] = di["name"]
@@ -1508,10 +1523,11 @@ function alertNew(list){for(const r of list){if(!r.now||issSeen.has(r.title))con
 async function room(){const s=lastLive&&lastLive.room.state;
 if(s=='running'){await api('roomstop',{});return}
 if(rmBtn==0){rmBtn=1;bRoom.textContent='Tap again to play pink noise through the PA';bRoom.className='hot';setTimeout(()=>{rmBtn=0;if(!(lastLive&&lastLive.room.state=='running')){bRoom.textContent='Start room check (30 s)';bRoom.className=''}},6000);return}
-rmBtn=0;await api('roomstart',{device:odev.value?+odev.value:null,level:+olev.value});say('Room check running...')}
-function roomShow(r){if(r.state=='running'){bRoom.textContent='Stop ('+r.left+' s left)';bRoom.className='hot';rm.textContent='';rm.append(el('div',r.out?('Playing pink noise through: '+r.out+' at '+r.lvl+' dB. If you hear nothing, raise the computer volume or choose another output.'):(window.SC_DEMO||!r.lvl?'Room check running...':'Starting...'),'card warn'));return}
+rmBtn=0;rm.textContent='';try{await api('roomstart',{device:odev.value?+odev.value:null,level:+olev.value});say('Room check running...')}catch(e){bRoom.textContent='Start room check (30 s)';bRoom.className='';rm.append(el('div',String(e),'card warn'))}}
+function roomShow(r){if(r.state=='running'){bRoom.textContent='Stop ('+r.left+' s left)';bRoom.className='hot';rm.dataset.run='1';rm.dataset.err='';rm.textContent='';rm.append(el('div',r.out?('Playing pink noise through: '+r.out+' at '+r.lvl+' dB. If you hear nothing, raise the computer volume or choose another output.'):'Starting the room check...','card warn'));return}
+if(rm.dataset.run=='1'){rm.dataset.run='';if(r.state!='done')rm.textContent=''}
 if(rmBtn==0){bRoom.textContent='Start room check (30 s)';bRoom.className=''}
-if(r.error&&!rm.textContent)say(r.error);
+if(r.error&&rm.dataset.err!==r.error){rm.dataset.err=r.error;rm.textContent='';say(r.error);rm.append(el('div','The room check could not play the sound: '+r.error,'card warn'))}
 if(r.state=='done'&&r.result&&rm.dataset.done!=JSON.stringify(r.result)){rm.dataset.done=JSON.stringify(r.result);rm.textContent='';say('Room check finished.');
 if(!r.result.rows.length)rm.append(el('div','No strong problem frequencies found.','card ok'));
 for(const x of r.result.rows){const d=el('div',null,'card '+(x.kind=='peak'?'warn':''));d.append(el('b',x.f+' Hz '+x.kind+' ('+(x.dev>0?'+':'')+x.dev+' dB)'));d.append(el('div',x.text,'mute'));rm.append(d)}
