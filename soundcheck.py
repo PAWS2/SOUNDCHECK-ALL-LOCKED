@@ -648,7 +648,7 @@ def room_result(cs, lv):
     return {"rows": rows[:6], "bands": [{"f": round(c), "dev": round(float(v), 1)} for c, v in zip(cs, dev)]}
 
 def room_run(dev, level):
-    room.update(state="running", left=ROOM_SECS + 3, result=None, error=None, cancel=False)
+    room.update(state="running", left=ROOM_SECS + 3, result=None, error=None, cancel=False, out="", lvl=None)
     m.reset_state()
     stream = None
     try:
@@ -659,6 +659,11 @@ def room_run(dev, level):
                 r = np.minimum(1, (done[0] + np.arange(frames)) / ramp); done[0] += frames
                 out[:] = np.clip(buf[idx] * r * 10 ** (level / 20), -1, 1)[:, None]
             stream = m.sd.OutputStream(device=dev, channels=1, samplerate=m.RATE, callback=cb); stream.start()
+            try:
+                di = m.sd.query_devices(dev, "output") if dev is not None else m.sd.query_devices(kind="output")
+                room["out"] = di["name"]
+            except Exception: room["out"] = "the default output"
+            room["lvl"] = level; print("Room check: playing pink noise through", room["out"], "at", level, "dB")
         t0 = time.time()
         while time.time() - t0 < ROOM_SECS + 3 and not room["cancel"]:
             m.analyse(); room["left"] = max(0, round(ROOM_SECS + 3 - (time.time() - t0))); time.sleep(0.2)
@@ -1504,7 +1509,7 @@ async function room(){const s=lastLive&&lastLive.room.state;
 if(s=='running'){await api('roomstop',{});return}
 if(rmBtn==0){rmBtn=1;bRoom.textContent='Tap again to play pink noise through the PA';bRoom.className='hot';setTimeout(()=>{rmBtn=0;if(!(lastLive&&lastLive.room.state=='running')){bRoom.textContent='Start room check (30 s)';bRoom.className=''}},6000);return}
 rmBtn=0;await api('roomstart',{device:odev.value?+odev.value:null,level:+olev.value});say('Room check running...')}
-function roomShow(r){if(r.state=='running'){bRoom.textContent='Stop ('+r.left+' s left)';bRoom.className='hot';rm.textContent='';return}
+function roomShow(r){if(r.state=='running'){bRoom.textContent='Stop ('+r.left+' s left)';bRoom.className='hot';rm.textContent='';rm.append(el('div',r.out?('Playing pink noise through: '+r.out+' at '+r.lvl+' dB. If you hear nothing, raise the computer volume or choose another output.'):(window.SC_DEMO||!r.lvl?'Room check running...':'Starting...'),'card warn'));return}
 if(rmBtn==0){bRoom.textContent='Start room check (30 s)';bRoom.className=''}
 if(r.error&&!rm.textContent)say(r.error);
 if(r.state=='done'&&r.result&&rm.dataset.done!=JSON.stringify(r.result)){rm.dataset.done=JSON.stringify(r.result);rm.textContent='';say('Room check finished.');
