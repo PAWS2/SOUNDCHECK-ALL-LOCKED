@@ -730,9 +730,10 @@ def pink_off(d):
 
 def room_run(dev, level):
     room.update(state="running", left=ROOM_SECS + 3, result=None, error=None, cancel=False, out="", lvl=None)
-    m.reset_state()
+    print("Room check: started")
     stream = None
     try:
+        m.reset_state()
         if not SIM:
             def make_cb(rate):
                 buf = pink_loop(rate=rate); pos = [0]; done = [0]; ramp = 3 * rate
@@ -766,6 +767,7 @@ def room_start(d):
     if not SIM:
         if not m.audio["on"]: raise ValueError("Start listening first, using a measurement microphone placed where the audience sits.")
     level = max(-60.0, min(-15.0, float(d.get("level", -35))))
+    print("Room check: requested at", level, "dB")
     threading.Thread(target=room_run, args=(d.get("device"), level), daemon=True).start()
     return {}
 
@@ -1394,11 +1396,11 @@ body.licfree #licSum{border-color:var(--amber);color:var(--amber)}
 <div class=row2><button class=pri onclick=repPrint()>Print or save as PDF</button><button onclick=repSave()>Save report (.html)</button><button onclick=repCsv()>Save numbers (.csv)</button></div>
 <div class=mute style="font-size:11px">The report includes the graph, levels, loudness, the sound level log, line check, problems and changes made. Choose Save as PDF in the print window.</div></section>
 
-<section data-g=more class=panel id=aboutPanel><h3>About</h3><div><b>Sound Check</b> version 1.0 (build 1)</div><div class=mute id=codeRev>Code revision: R9 (22 Dec 2026): one-press room check and pink noise, speaker test beep</div><div class=mute>Built by Darren Morgan.<br>&copy; 2026 Darren Morgan, PP Records UK. All rights reserved.<br>Not affiliated with, or endorsed by, Behringer, Midas or Music Tribe. Behringer, Midas and X Air are trademarks of their owners.</div></section>
+<section data-g=more class=panel id=aboutPanel><h3>About</h3><div><b>Sound Check</b> version 1.0 (build 1)</div><div class=mute id=codeRev>Code revision: R10 (22 Dec 2026): room check shows each step, one-press room check and pink noise</div><div class=mute>Built by Darren Morgan.<br>&copy; 2026 Darren Morgan, PP Records UK. All rights reserved.<br>Not affiliated with, or endorsed by, Behringer, Midas or Music Tribe. Behringer, Midas and X Air are trademarks of their owners.</div></section>
 <details data-g=more class=panel><summary>Room check with pink noise</summary>
 <div class=mute>Plays pink noise through the PA, so warn people first. Put a measurement microphone where the audience sits, start listening with Check this channel, and keep the fader down until you hear it at a safe level.</div>
 <div class=row><select id=odev></select><label class=ctl>Level <input id=olev type=number min=-60 max=-15 value=-35 style=width:4.5em> dB</label>
-<button onclick=beep() title="One beep through the chosen output, to check it works">Test speakers (1 beep)</button><button id=bPink onclick=pinkToggle() title="Plays pink noise through the chosen output until you press again (stops by itself after 10 minutes)">Play pink noise</button><button id=bRoom onclick=room()>Start room check (30 s)</button></div><div id=rm></div></details>
+<button onclick=beep() title="One beep through the chosen output, to check it works">Test speakers (1 beep)</button><button id=bPink onclick=pinkToggle() title="Plays pink noise through the chosen output until you press again (stops by itself after 10 minutes)">Play pink noise</button><button id=bRoom onclick=room()>Start room check (30 s)</button></div><div id=rm></div><div id=rmt class=mute style="font-size:12px;margin-top:6px"></div></details>
 <details data-g=more class=panel><summary>Saved sounds</summary>
 <div class=row><input type=text id=nm placeholder="Friday band"><input type=text id=nt placeholder="Notes: venue, mics"><button onclick=save()>Save</button></div>
 <div class=row><select id=list></select><button onclick=show()>Show settings for this channel</button><button onclick=exportIt()>Export one page</button></div>
@@ -1585,12 +1587,20 @@ function alertNew(list){for(const r of list){if(!r.now||issSeen.has(r.title))con
  alertBar.hidden=false;alertBar.textContent='';alertBar.append(el('b','Problem: '+r.title+'.'),el('span',r.detail));const x=el('button','Dismiss');x.onclick=()=>{alertBar.hidden=true};alertBar.append(x);
  if(alertSnd.checked&&r.title.indexOf('Possible')!=0)beep();try{if(navigator.vibrate&&navigator.userActivation&&navigator.userActivation.hasBeenActive)navigator.vibrate(200)}catch(e){}}}
 // ----- room -----
-async function room(){const s=lastLive&&lastLive.room.state;
-if(s=='running'){await api('roomstop',{});return}
+async function room(){
+const T=t=>{rmt.append(el('div',new Date().toLocaleTimeString()+'  '+t))};
+rmt.textContent='';T('1. Button pressed (page revision R10).');
+try{
+const lr=lastLive&&lastLive.room;const s=lr&&lr.state;T('2. The app says the room check is: '+(s||'not known yet')+'.');
+if(s=='running'){T('3. Stopping the room check...');await api('roomstop',{});T('4. Stop sent.');return}
 rm.dataset.err='';rm.textContent='';rmBtn=1;bRoom.textContent='Starting...';bRoom.className='hot';
-if(!(mic||micMacOn||window.SC_MIC_FAKE)){rm.append(el('div','Starting the microphone first. If your computer asks, press Allow.','card warn'));try{await micToggle()}catch(e){}await new Promise(r=>setTimeout(r,1500));rm.textContent=''}
+const on=()=>!!(mic||micMacOn||window.SC_MIC_FAKE);T('3. Microphone is '+(on()?'on':'off')+'.');
+if(!on()){rm.append(el('div','Starting the microphone first. If your computer asks, press Allow.','card warn'));T('4. Starting the microphone...');try{await micToggle()}catch(e){T('Microphone problem: '+e)}await new Promise(r=>setTimeout(r,1500));rm.textContent='';T('5. Microphone is now '+(on()?'on':'still off')+'.')}
 rm.append(el('div','Starting the room check. Pink noise fades in over 3 seconds. Keep the room quiet and press Stop if it is too loud.','card warn'));
-try{await api('roomstart',{device:odev.value?+odev.value:null,level:+olev.value});say('Room check running...');setTimeout(()=>{rmBtn=0},1500)}catch(e){rmBtn=0;bRoom.textContent='Start room check (30 s)';bRoom.className='';rm.textContent='';rm.append(el('div',String(e),'card warn'))}}
+T('6. Asking the app to start the room check on: '+(odev.options[odev.selectedIndex]?odev.options[odev.selectedIndex].text:'default output')+', level '+olev.value+' dB...');
+await api('roomstart',{device:odev.value?+odev.value:null,level:+olev.value});T('7. The app said OK.');say('Room check running...');setTimeout(()=>{rmBtn=0},1500);
+setTimeout(()=>{const r=lastLive&&lastLive.room;T('8. Four seconds later the app reports: '+(r?r.state+(r.out?', playing through '+r.out:'')+(r.error?', problem: '+r.error:''):'nothing')+'.')},4000)
+}catch(e){rmBtn=0;bRoom.textContent='Start room check (30 s)';bRoom.className='';rm.textContent='';T('Problem: '+e);rm.append(el('div',String(e),'card warn'))}}
 function roomShow(r){if(r.state=='running'){bRoom.textContent='Stop ('+r.left+' s left)';bRoom.className='hot';rm.dataset.run='1';rm.dataset.err='';rm.textContent='';rm.append(el('div',r.out?('Playing pink noise through: '+r.out+' at '+r.lvl+' dB. If you hear nothing, raise the computer volume or choose another output.'):'Starting the room check...','card warn'));return}
 if(rm.dataset.run=='1'){rm.dataset.run='';if(r.state!='done')rm.textContent=''}
 if(rmBtn==0){bRoom.textContent='Start room check (30 s)';bRoom.className=''}
