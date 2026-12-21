@@ -1,0 +1,33 @@
+START A NEW GITHUB REPO FOR SOUND CHECK
+=======================================
+Files you get: SoundCheck-repo.zip (all the program files) and three workflow files
+(build-mac.yml, pages.yml, ios-build.yml). The workflow files need to be created by hand, see step 4.
+
+1. Make a GitHub account (free) at github.com and sign in.
+2. Top right: "+" > New repository.
+   - Repository name: soundcheck   (anything is fine)
+   - Choose Public (Pages is free for public repos) > tick "Add a README file" > Create repository.
+3. Upload the program files:
+   - Unzip SoundCheck-repo.zip on your computer. Open the folder.
+   - In the repo: Add file > Upload files. Select everything INSIDE the unzipped folder
+     (soundcheck.py, stagehand_mixer.py, mac_app.py, build_demo.py, demo_sim.js, build_phone.py, phone_engine.js,
+      icon-180/192/512.png and the folder ios) and drag it onto the page.
+   - Wait for the upload bars, then press "Commit changes".
+4. Add the workflows (GitHub's upload skips folders that start with a dot, so do this for EACH of the three files):
+   - Add file > Create new file.
+   - In the name box type  .github/workflows/build-mac.yml   (typing each "/" makes a folder).
+   - Open build-mac.yml from this download in any text editor, copy everything, paste it into the big box.
+   - Press "Commit changes" > Commit.
+   - Repeat for  .github/workflows/pages.yml  and  .github/workflows/ios-build.yml  (ios-build is optional).
+5. Turn on the website (demo + phone app):
+   - Settings > Pages > Source: choose "GitHub Actions".
+6. Build things (Actions tab, left list):
+   - "Build Mac app" > Run workflow. When it is green, open the run and download from Artifacts:
+     SoundCheck-AppleSilicon... (M1 and newer) or SoundCheck-Intel... (older Macs).
+   - "Publish demo website and phone app" > Run workflow. When green, the phone app is at
+     https://YOURNAME.github.io/soundcheck/   (the live phone app) and the demo at  https://YOURNAME.github.io/soundcheck/demo/
+     (YOURNAME is your GitHub username, soundcheck is your repository name.)
+7. Phone: open that address in Safari > Share > Add to Home Screen.
+
+If "Run workflow" does not appear: the file must be exactly .github/workflows/NAME.yml with the dot, and committed to the main branch.
+If a build is red: open the run, click the red step and send me the last 20 lines.
