@@ -1,0 +1,20 @@
+NEW REPO FOR THE WINDOWS AND LINUX BUILDS
+
+1. github.com > + > New repository. Name: soundcheck-windows-linux (any name is fine). Public or Private both work.
+   Tick "Add a README file". Create repository.
+2. Add file > Upload files. Drag in these files (from inside the unzipped folder):
+      mac_app.py   soundcheck.py   stagehand_mixer.py   COPYRIGHT.txt   icon-512.png   SoundCheck.ico
+   Commit changes.
+   (README.md is optional. If you upload it, it replaces the one GitHub made.)
+3. Add the two workflows. GitHub's upload skips folders that start with a dot, so do this twice:
+   Add file > Create new file > in the name box type  .github/workflows/build-windows.yml
+   (typing each / makes a folder). Paste in everything from build-windows.yml. Commit changes.
+   Again with  .github/workflows/build-linux.yml  and the text of build-linux.yml.
+4. Actions tab > "Build Windows app" > Run workflow. Then "Build Linux app" > Run workflow.
+   (If GitHub shows a button to enable workflows, press it.)
+5. When each is green, open it and download from Artifacts:
+      SoundCheck-Windows-build...  and  SoundCheck-Linux-build...
+   Unzip once to get SoundCheck.exe (Windows) or SoundCheck-Linux.tar.gz (Linux).
+
+Your Mac repo, its workflows and its links stay exactly as they are.
+If a build goes red, open the run, click the red step, and send me the last 20 lines.
