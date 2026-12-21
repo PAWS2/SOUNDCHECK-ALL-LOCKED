@@ -648,36 +648,58 @@ def room_result(cs, lv):
     rows.sort(key=lambda r: -abs(r["dev"]))
     return {"rows": rows[:6], "bands": [{"f": round(c), "dev": round(float(v), 1)} for c, v in zip(cs, dev)]}
 
+def open_out(dev, make_cb):
+    """Opens the chosen output (or the default) and starts it. Tries stereo, then mono, then the output's own sample rate.
+    make_cb(rate) gives the callback for that rate. Returns (stream, device name)."""
+    tries = [(2, m.RATE), (1, m.RATE)]
+    try:
+        dd = m.sd.query_devices(dev, "output") if dev is not None else m.sd.query_devices(kind="output")
+        dr = int(dd.get("default_samplerate") or 0)
+        if dr and dr != m.RATE: tries += [(2, dr), (1, dr)]
+        name = dd["name"]
+    except Exception: name = "the default output"
+    last = None
+    for nch, rate in tries:
+        try:
+            stream = m.sd.OutputStream(device=dev, channels=nch, samplerate=rate, callback=make_cb(rate)); stream.start()
+            return stream, name
+        except Exception as e: last = e
+    raise last
+
+def beep_test(d):
+    """One second and a half of a 1 kHz beep, so you can tell the output works before a room check."""
+    level = max(-60.0, min(-15.0, float(d.get("level", -30)))); dev = d.get("device")
+    if SIM: return {"out": "the demo (no sound is played in the demo)"}
+    def fac(rate):
+        pos = [0]
+        def cb(out, frames, t, status):
+            n = pos[0] + np.arange(frames); pos[0] += frames
+            env = np.clip(np.minimum(n, 1.5 * rate - n) / (0.05 * rate), 0, 1)
+            out[:] = (np.sin(2 * np.pi * 1000 * n / rate) * env * 10 ** (level / 20))[:, None]
+        return cb
+    try: stream, name = open_out(dev, fac)
+    except Exception as e: raise ValueError("Could not play the beep: " + str(e))
+    try: time.sleep(1.6)
+    finally:
+        try: stream.stop(); stream.close()
+        except Exception: pass
+    print("Beep test played through", name, "at", level, "dB")
+    return {"out": name}
+
 def room_run(dev, level):
     room.update(state="running", left=ROOM_SECS + 3, result=None, error=None, cancel=False, out="", lvl=None)
     m.reset_state()
     stream = None
     try:
         if not SIM:
-            def make_cb(buf, rate):
-                pos = [0]; done = [0]; ramp = 3 * rate
+            def make_cb(rate):
+                buf = pink_loop(rate=rate); pos = [0]; done = [0]; ramp = 3 * rate
                 def cb(out, frames, t, status):
                     idx = (pos[0] + np.arange(frames)) % len(buf); pos[0] += frames
                     r = np.minimum(1, (done[0] + np.arange(frames)) / ramp); done[0] += frames
                     out[:] = np.clip(buf[idx] * r * 10 ** (level / 20), -1, 1)[:, None]      # same sound on every output channel
                 return cb
-            tries = [(2, m.RATE), (1, m.RATE)]          # stereo first, then mono; then the output's own sample rate
-            try:
-                dd = m.sd.query_devices(dev, "output") if dev is not None else m.sd.query_devices(kind="output")
-                dr = int(dd.get("default_samplerate") or 0)
-                if dr and dr != m.RATE: tries += [(2, dr), (1, dr)]
-            except Exception: pass
-            last = None
-            for nch, rate in tries:
-                try:
-                    stream = m.sd.OutputStream(device=dev, channels=nch, samplerate=rate, callback=make_cb(pink_loop(rate=rate), rate)); stream.start(); last = None; break
-                except Exception as e:
-                    last = e; stream = None
-            if last is not None: raise last
-            try:
-                di = m.sd.query_devices(dev, "output") if dev is not None else m.sd.query_devices(kind="output")
-                room["out"] = di["name"]
-            except Exception: room["out"] = "the default output"
+            stream, room["out"] = open_out(dev, make_cb)
             room["lvl"] = level; print("Room check: playing pink noise through", room["out"], "at", level, "dB")
         t0 = time.time()
         while time.time() - t0 < ROOM_SECS + 3 and not room["cancel"]:
@@ -984,7 +1006,7 @@ LIC.update(_lic_read())
 m.LOOPBACK_ONLY.update({"/api/licenceset", "/api/licenceclear"})     # only the computer itself may change the licence
 
 m.EXTRA.update({
-    "/api/licence": licence_api, "/api/licenceset": licence_set, "/api/licenceclear": licence_clear,
+    "/api/beeptest": beep_test, "/api/licence": licence_api, "/api/licenceset": licence_set, "/api/licenceclear": licence_clear,
     "/api/pcm": mic_pcm, "/api/cal": cal_set, "/api/avgtime": avg_time, "/api/liveresp": live_response, "/api/issuesclear": issues_clear, "/api/micstop": mic_stop, "/api/micmac": mic_mac,
     "/api/live": live, "/api/preview": preview, "/api/ringmode": ringmode, "/api/gain": gain_check,
     "/api/gainset": gain_set, "/api/applycuts": apply_cuts, "/api/undo2": undo, "/api/undoall": undo_all, "/api/actlog": act_log,
@@ -1329,11 +1351,11 @@ body.licfree #licSum{border-color:var(--amber);color:var(--amber)}
 <div class=row2><button class=pri onclick=repPrint()>Print or save as PDF</button><button onclick=repSave()>Save report (.html)</button><button onclick=repCsv()>Save numbers (.csv)</button></div>
 <div class=mute style="font-size:11px">The report includes the graph, levels, loudness, the sound level log, line check, problems and changes made. Choose Save as PDF in the print window.</div></section>
 
-<section data-g=more class=panel id=aboutPanel><h3>About</h3><div><b>Sound Check</b> version 1.0 (build 1)</div><div class=mute>Built by Darren Morgan.<br>&copy; 2026 Darren Morgan, PP Records UK. All rights reserved.<br>Not affiliated with, or endorsed by, Behringer, Midas or Music Tribe. Behringer, Midas and X Air are trademarks of their owners.</div></section>
+<section data-g=more class=panel id=aboutPanel><h3>About</h3><div><b>Sound Check</b> version 1.0 (build 1)</div><div class=mute id=codeRev>Code revision: R7 (21 Dec 2026): speaker test beep, room check messages, stereo output</div><div class=mute>Built by Darren Morgan.<br>&copy; 2026 Darren Morgan, PP Records UK. All rights reserved.<br>Not affiliated with, or endorsed by, Behringer, Midas or Music Tribe. Behringer, Midas and X Air are trademarks of their owners.</div></section>
 <details data-g=more class=panel><summary>Room check with pink noise</summary>
 <div class=mute>Plays pink noise through the PA, so warn people first. Put a measurement microphone where the audience sits, start listening with Check this channel, and keep the fader down until you hear it at a safe level.</div>
 <div class=row><select id=odev></select><label class=ctl>Level <input id=olev type=number min=-60 max=-15 value=-35 style=width:4.5em> dB</label>
-<button id=bRoom onclick=room()>Start room check (30 s)</button></div><div id=rm></div></details>
+<button onclick=beep() title="One beep through the chosen output, to check it works">Test speakers (1 beep)</button><button id=bRoom onclick=room()>Start room check (30 s)</button></div><div id=rm></div></details>
 <details data-g=more class=panel><summary>Saved sounds</summary>
 <div class=row><input type=text id=nm placeholder="Friday band"><input type=text id=nt placeholder="Notes: venue, mics"><button onclick=save()>Save</button></div>
 <div class=row><select id=list></select><button onclick=show()>Show settings for this channel</button><button onclick=exportIt()>Export one page</button></div>
@@ -2000,6 +2022,8 @@ async function licLoad(){let j={};try{j=await api('licence',{})}catch(e){}
 async function licGo(){licMsg.textContent='Checking...';try{LIC=await api('licenceset',{key:licKey.value});licKey.value='';licMsg.textContent='Unlocked. Thank you.';licDraw()}catch(e){licMsg.textContent=String(e)}}
 async function licRemove(){try{LIC=await api('licenceclear',{});licMsg.textContent='Licence removed from this computer.';licDraw()}catch(e){licMsg.textContent=String(e)}}
 window.addEventListener('load',licLoad);setInterval(licLoad,600000);
+async function beep(){rm.textContent='';rm.append(el('div','Playing a short beep...','card warn'));try{const j=await api('beeptest',{device:odev.value?+odev.value:null,level:+olev.value});rm.textContent='';rm.append(el('div',(j.out?'Played a 1 kHz beep through: '+j.out+'.':'Demo: no sound is played here. On the real app this plays a beep.')+' If you heard nothing, raise the computer volume, check it is not muted, or choose another output.','card ok'))}catch(e){rm.textContent='';rm.append(el('div',String(e),'card warn'))}}
+window.addEventListener('error',e=>{let b=document.getElementById('jsErr');if(!b){b=document.createElement('div');b.id='jsErr';b.style.cssText='position:fixed;left:0;right:0;bottom:0;z-index:99;background:#7a2a24;color:#fff;padding:6px 10px;font:12px system-ui';document.body.append(b)}b.textContent='Page problem: '+e.message+' (line '+e.lineno+'). Tell Darren.'});
 </script>"""
 
 m.run()
