@@ -10,6 +10,7 @@ import stagehand_mixer as m
 
 m.STRIPS.update({f"fx{i}": (f"/rtn/{i}", 4) for i in range(1, 5)})
 m.READONLY = True          # switched off only by the "Allow changes" box, and only to load a saved sound
+SIM = m.DEMO and not m.MIC      # simulated sound and results: demo only, never when a real microphone is used
 MICS = {"XR12": 4, "MR12": 4, "XR16": 8}.get(m.MODEL, 16)
 SAVES = Path.home() / "SoundCheck"
 XS = m.GRID                                # the 400 frequencies every graph line uses
@@ -651,7 +652,7 @@ def room_run(dev, level):
     m.reset_state()
     stream = None
     try:
-        if not m.DEMO:
+        if not SIM:
             buf = pink_loop(); pos = [0]; done = [0]; ramp = 3 * m.RATE
             def cb(out, frames, t, status):
                 idx = (pos[0] + np.arange(frames)) % len(buf); pos[0] += frames
@@ -669,7 +670,7 @@ def room_run(dev, level):
             except Exception: pass
     if room["error"] or room["cancel"] or m.spectrum_avg is None:
         room.update(state="idle", left=0); return
-    if m.DEMO:
+    if SIM:
         cs = 1000 * 2 ** (np.arange(-14, 13) / 3)
         lv = -40 + np.random.randn(len(cs)) * 0.6; lv[np.argmin(abs(cs - 63))] += 9; lv[np.argmin(abs(cs - 250))] += 7; lv[np.argmin(abs(cs - 125))] -= 10
     else: cs, lv = bands_of(m.spectrum_avg)
@@ -677,7 +678,7 @@ def room_run(dev, level):
 
 def room_start(d):
     if room["state"] == "running": raise ValueError("The room check is already running.")
-    if not m.DEMO:
+    if not SIM:
         if not m.audio["on"]: raise ValueError("Start listening first, using a measurement microphone placed where the audience sits.")
     level = max(-60.0, min(-15.0, float(d.get("level", -35))))
     threading.Thread(target=room_run, args=(d.get("device"), level), daemon=True).start()
@@ -842,7 +843,7 @@ def mic_mac(d):
 # Free: listening, levels, problems, waterfall, loudness, SPL log, room check, snapshots, suggestions.
 # Needs a licence: Allow changes (apply cuts, set gain, undo), saved sounds, monitor feedback assistant,
 # line check, venue presets and the report. A key is bought on Gumroad and checked online once, then remembered.
-import datetime, os, ssl, urllib.error, urllib.parse, urllib.request
+import datetime, hashlib, os, ssl, urllib.error, urllib.parse, urllib.request
 PRODUCT_ID = "PASTE-YOUR-GUMROAD-PRODUCT-ID-HERE"      # Gumroad: product page > Content > licence key section shows the product ID
 BUY_URL = ""                                           # the Gumroad product link, once it exists (empty: the buy button opens an email)
 BUY_EMAIL = "info@pprecords.co.uk"
@@ -852,6 +853,13 @@ MAX_USES = 5                                           # computers one key may b
 BETA_CODE = "SOUNDCHECK-BETA-2027"                     # the tester code, works only until BETA_END
 BETA_END = datetime.date(2027, 1, 20)
 RECHECK_DAYS, GRACE_DAYS = 14, 45                      # check the key again after 14 days; keep working offline for 45 days
+# Admin and gift codes. Only a one-way fingerprint (SHA-256) is kept here, never the code itself.
+# Make a new code with make_admin_code.py and paste the line it prints. Remove a line to switch that code off in new builds.
+ADMIN_CODES = {
+    "770f5a808feb859f66440c1936ede40c4fe9d95216f893b7ccef004a3480fd1a": "Admin (Darren Morgan)",
+}
+def _admin_hash(key):
+    return hashlib.sha256(("soundcheck-admin|" + re.sub(r"[^A-Z0-9]", "", str(key).upper())).encode()).hexdigest()
 LIC_FILE = SAVES / "licence.json"
 LIC = {}
 _lic_busy = [False, 0.0]
@@ -900,6 +908,8 @@ def lic_status():
         left = (BETA_END - datetime.date.today()).days
         if left >= 0: out.update(mode="beta", unlocked=True, days_left=left, msg="Beta tester licence. Everything is open until " + out["beta_end"] + " (" + str(left) + " days left).")
         else: out.update(mode="expired", msg="The beta ended on " + out["beta_end"] + ". Thank you for testing. The full app is on sale now.")
+    elif kind == "admin" and d.get("h") in ADMIN_CODES:
+        out.update(mode="admin", unlocked=True, msg="Admin licence: " + ADMIN_CODES[d["h"]] + ". Everything is open and it never expires.")
     elif kind == "paid":
         age = (time.time() - float(d.get("checked", 0))) / 86400
         if age < GRACE_DAYS:
@@ -934,6 +944,9 @@ def licence_set(d):
     if key.upper() == BETA_CODE:
         if not _beta_open(): raise ValueError("The beta ended on " + BETA_END.strftime("%d %B %Y").lstrip("0") + ".")
         LIC.clear(); LIC.update(kind="beta", key=BETA_CODE, checked=time.time()); _lic_write(dict(LIC)); return lic_status()
+    h = _admin_hash(key)
+    if h in ADMIN_CODES:
+        LIC.clear(); LIC.update(kind="admin", h=h, checked=time.time()); _lic_write(dict(LIC)); return lic_status()
     if PRODUCT_ID.startswith("PASTE"):
         raise ValueError("Buying is not open yet in this version. If you are a tester, use the tester code from your START-HERE file.")
     try: r = _check_key(key, True)
@@ -1151,7 +1164,7 @@ button:active{transform:translateY(1px)}
 
 
 /* ===== professional tools: waterfall, loudness, SPL log, line check, venues, stage ===== */
-.mixonly{}body.miconly .mixonly{display:none!important}
+.mixonly{}body.miconly .mixonly{display:none!important}.micshow{}body:not(.miconly) .micshow{display:none!important}
 .lg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .lg div{background:linear-gradient(180deg,#080d10,#0e171b);border:1px solid #1b2a31;border-radius:8px;padding:6px 10px;box-shadow:inset 0 1px 14px rgba(0,0,0,.6)}
 .lg span{display:block;font-size:10px;letter-spacing:.7px;text-transform:uppercase;color:#7f93a0}
@@ -1270,6 +1283,7 @@ body.licfree #licSum{border-color:var(--amber);color:var(--amber)}
 <div class=mute>Take a snapshot (the sound and the EQ now), change something, then compare with now.</div>
 <div class=row2><input id=snapName placeholder="Name, for example Before" style="width:12em"><button class=pri onclick=snapTake()>Take snapshot</button><select id=snapSel onchange=snapChange()></select><button onclick=snapCompare()>Compare with now</button><button onclick=snapStop()>Hide comparison</button><button onclick=snapDelete()>Delete</button></div>
 <div id=snapOut class=mute>No snapshots yet.</div><canvas id=snapDiff style="width:100%;height:140px;display:none"></canvas></section>
+<section class="panel micshow" id=lcNote data-g=show><h3>Line check</h3><div class=mute>Line check steps through every channel using the mixer's own level meters, so it needs a mixer connected. It is not available in microphone-only mode or in the phone app. Connect to your mixer (or open the demo) to use it.</div></section>
 <section class="panel mixonly" id=lcPanel data-g=show><h3>Line check</h3>
 <div class=mute>Go through every channel. Ask someone to speak or play into each microphone and watch the bar. Mark each channel OK or Fault. Nothing is changed on the mixer.</div>
 <div class=lcard id=lcCard hidden><div id=lcTitle></div><div id=lcBar><i id=lcFill></i><u id=lcPk></u></div><div id=lcMsg class=mute></div>
@@ -1943,18 +1957,18 @@ loadCal();pushCal();refresh();(async function loop(){await tick();setTimeout(loo
 // ----- licence -----
 let LIC={mode:'?',unlocked:true};
 const LOCKED=[['mixPanel','The monitor feedback assistant'],['lcPanel','Line check'],['venPanel','Venue presets'],['repPanel','The report']];
-const LOCK_WEB=true;
+const LOCK_WEB=false; // phone web app: false = fully open (during the beta), true = padlocks on report, venue presets and monitor assistant
 function licBlock(){if(LIC.unlocked)return false;licShow();return true}
 function licShow(t){licMenu.open=true;if(t)licMsg.textContent=t;try{window.scrollTo({top:0,behavior:'smooth'})}catch(e){}}
 function licGate(){if(allow.checked&&!LIC.unlocked){allow.checked=false;licShow('Allow changes needs a licence.');say('Allow changes needs a licence.')}}
 function licBuyHref(){return LIC.buy||('mailto:'+(LIC.email||'info@pprecords.co.uk')+'?subject='+encodeURIComponent('I would like to buy Sound Check'))}
 function licDraw(){const web=LIC.mode=='web',demo=LIC.mode=='demo';
  document.body.classList.toggle('licfree',!LIC.unlocked);
- licSum.textContent=(LIC.unlocked?(demo?'Demo':LIC.mode=='beta'?'Beta':'Licensed'):web?'Full app':'Licence')+' \u25BE';
+ licSum.textContent=(LIC.unlocked?(demo?'Demo':LIC.mode=='beta'?'Beta':LIC.mode=='admin'?'Admin':'Licensed'):web?'Full app':'Licence')+' \u25BE';
  licBody.textContent=web?'This phone and tablet version is free and shows the basics. The report, venue presets, monitor assistant, saved sounds and changing the mixer are in the Mac, Windows and Linux app (\u20AC'+LIC.price+').':(LIC.msg||'');
- licRow.style.display=(web||demo||LIC.mode=='paid')?'none':'flex';
+ licRow.style.display=(web||demo||LIC.mode=='paid'||LIC.mode=='admin')?'none':'flex';
  licBuy.style.display=LIC.unlocked?'none':'inline-block';licBuy.textContent=web?'Get the full app (\u20AC'+LIC.price+')':'Buy Sound Check (\u20AC'+LIC.price+')';licBuy.href=licBuyHref();
- licOff.style.display=(LIC.mode=='paid'||LIC.mode=='beta')?'':'none';
+ licOff.style.display=(LIC.mode=='paid'||LIC.mode=='beta'||LIC.mode=='admin')?'':'none';
  for(const [id,name] of LOCKED){const p=$(id);if(!p)continue;let b=p.querySelector(':scope>.lkbar');
   if(LIC.unlocked){p.classList.remove('lk');if(b)b.remove();continue}
   p.classList.add('lk');if(!b){b=el('div',null,'lkbar');b.append(el('span',null));const k=el('button','Unlock','pri');k.onclick=()=>licShow();b.append(k);p.prepend(b)}
