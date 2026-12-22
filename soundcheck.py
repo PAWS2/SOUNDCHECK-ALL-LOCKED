@@ -1048,7 +1048,7 @@ def licence_clear(d):
     LIC.clear(); _lic_write({}); return lic_status()
 
 LIC.update(_lic_read())
-APP_REV = "R14"
+APP_REV = "R15"
 def ping(d): return {"app": "soundcheck", "rev": APP_REV}
 def quit_app(d):
     print("Quit pressed in the page. Goodbye.")
@@ -1408,7 +1408,7 @@ body.licfree #licSum{border-color:var(--amber);color:var(--amber)}
 <div class=row2><button class=pri onclick=repPrint()>Print or save as PDF</button><button onclick=repSave()>Save report (.html)</button><button onclick=repCsv()>Save numbers (.csv)</button></div>
 <div class=mute style="font-size:11px">The report includes the graph, levels, loudness, the sound level log, line check, problems and changes made. Choose Save as PDF in the print window.</div></section>
 
-<section data-g=more class=panel id=aboutPanel><h3>About</h3><div><b>Sound Check</b> version 1.0 (build 1)</div><div class=mute id=codeRev>Code revision: R14 (22 Dec 2026): opens with no Terminal window, Quit button, start page in the browser, room check button renamed, no page caching, shows each step</div><div class=mute>Built by Darren Morgan.<br>&copy; 2026 Darren Morgan, PP Records UK. All rights reserved.<br>Not affiliated with, or endorsed by, Behringer, Midas or Music Tribe. Behringer, Midas and X Air are trademarks of their owners.</div></section>
+<section data-g=more class=panel id=aboutPanel><h3>About</h3><div><b>Sound Check</b> version 1.0 (build 1)</div><div class=mute id=codeRev>Code revision: R15 (22 Dec 2026): opens with no Terminal window, Quit button, start page in the browser, room check button renamed, no page caching, shows each step</div><div class=mute>Built by Darren Morgan.<br>&copy; 2026 Darren Morgan, PP Records UK. All rights reserved.<br>Not affiliated with, or endorsed by, Behringer, Midas or Music Tribe. Behringer, Midas and X Air are trademarks of their owners.</div></section>
 <details data-g=more class=panel><summary>Room check with pink noise</summary>
 <div class=mute>Plays pink noise through the PA, so warn people first. Put a measurement microphone where the audience sits, start listening with Check this channel, and keep the fader down until you hear it at a safe level.</div>
 <div class=row><select id=odev></select><label class=ctl>Level <input id=olev type=number min=-60 max=-15 value=-35 style=width:4.5em> dB</label>
@@ -2099,9 +2099,10 @@ async function pinkToggle(){if(pinkOn){try{await api('pinkoff',{})}catch(e){}pin
   if(!j.out){rm.textContent='';rm.append(el('div','Demo: no sound is played here. On the real app this plays pink noise until you press Stop.','card ok'));return}
   pinkDraw(true,j.out,j.lvl)}catch(e){rm.textContent='';rm.append(el('div',String(e),'card warn'))}}
 function pinkSync(p){if(!p)return;if(pinkOn&&!p.on){pinkDraw(false);rm.textContent=''}else if(!pinkOn&&p.on)pinkDraw(true,p.out,p.lvl)}
-let quitArm=0;
-async function quitApp(){if(!quitArm){quitArm=1;bQuit.textContent='Quit? Tap again';bQuit.className='mini hot';setTimeout(()=>{quitArm=0;bQuit.textContent='Quit';bQuit.className='mini'},4000);return}
- try{await api('quit',{})}catch(e){}document.body.innerHTML='<div style="max-width:560px;margin:60px auto;padding:0 18px;font:20px/1.5 system-ui;color:#e6ecef"><h2>Sound Check has quit.</h2><p>You can close this tab. To use it again, open Sound Check again.</p></div>'}
+let quitArm=0,quitGone=false;
+async function quitApp(){const qb=document.getElementById('bQuit');if(!qb||quitGone)return;
+ if(!quitArm){quitArm=1;qb.textContent='Quit? Tap again';qb.className='mini hot';setTimeout(()=>{quitArm=0;const b=document.getElementById('bQuit');if(b&&!quitGone){b.textContent='Quit';b.className='mini'}},4000);return}
+ quitGone=true;try{await api('quit',{})}catch(e){}document.body.innerHTML='<div style="max-width:560px;margin:60px auto;padding:0 18px;font:20px/1.5 system-ui;color:#e6ecef"><h2>Sound Check has quit.</h2><p>You can close this tab. To use it again, open Sound Check again.</p></div>'}
 try{if(['127.0.0.1','localhost'].includes(location.hostname)&&!window.SC_DEMO&&location.protocol=='http:')bQuit.hidden=false}catch(e){}
 </script>"""
 
