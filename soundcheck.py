@@ -1048,7 +1048,7 @@ def licence_clear(d):
     LIC.clear(); _lic_write({}); return lic_status()
 
 LIC.update(_lic_read())
-APP_REV = "R15"
+APP_REV = "R16"
 def ping(d): return {"app": "soundcheck", "rev": APP_REV}
 def quit_app(d):
     print("Quit pressed in the page. Goodbye.")
@@ -1408,7 +1408,7 @@ body.licfree #licSum{border-color:var(--amber);color:var(--amber)}
 <div class=row2><button class=pri onclick=repPrint()>Print or save as PDF</button><button onclick=repSave()>Save report (.html)</button><button onclick=repCsv()>Save numbers (.csv)</button></div>
 <div class=mute style="font-size:11px">The report includes the graph, levels, loudness, the sound level log, line check, problems and changes made. Choose Save as PDF in the print window.</div></section>
 
-<section data-g=more class=panel id=aboutPanel><h3>About</h3><div><b>Sound Check</b> version 1.0 (build 1)</div><div class=mute id=codeRev>Code revision: R15 (22 Dec 2026): opens with no Terminal window, Quit button, start page in the browser, room check button renamed, no page caching, shows each step</div><div class=mute>Built by Darren Morgan.<br>&copy; 2026 Darren Morgan, PP Records UK. All rights reserved.<br>Not affiliated with, or endorsed by, Behringer, Midas or Music Tribe. Behringer, Midas and X Air are trademarks of their owners.</div></section>
+<section data-g=more class=panel id=aboutPanel><h3>About</h3><div><b>Sound Check</b> version 1.0 (build 1)</div><div class=mute id=codeRev>Code revision: R16 (22 Dec 2026): Safari microphone fix, opens with no Terminal window, Quit button, start page in the browser, room check button renamed, no page caching, shows each step</div><div class=mute>Built by Darren Morgan.<br>&copy; 2026 Darren Morgan, PP Records UK. All rights reserved.<br>Not affiliated with, or endorsed by, Behringer, Midas or Music Tribe. Behringer, Midas and X Air are trademarks of their owners.</div></section>
 <details data-g=more class=panel><summary>Room check with pink noise</summary>
 <div class=mute>Plays pink noise through the PA, so warn people first. Put a measurement microphone where the audience sits, start listening with Check this channel, and keep the fader down until you hear it at a safe level.</div>
 <div class=row><select id=odev></select><label class=ctl>Level <input id=olev type=number min=-60 max=-15 value=-35 style=width:4.5em> dB</label>
@@ -1504,11 +1504,14 @@ if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){
  say('This browser blocks the microphone. Using this computer\'s sound input instead (pick it under Input).');
  try{await api('micmac',{device:dev.value===''?null:+dev.value,channel:inp.value-1});await api('reset',{});micUi(true);micLvl.textContent='Mac mic';micMacOn=true;say('Listening with the Mac\'s microphone. Make some sound, then press Check this channel.')}catch(e){say('Could not start the microphone: '+e.message)}
  return}
-let st;try{st=await navigator.mediaDevices.getUserMedia({audio:Object.assign({echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:{ideal:2}},micSel.value&&!micSel.hidden?{deviceId:{exact:micSel.value}}:{})})}
-catch(e){say('The microphone was not allowed. Allow it in the browser (or in System Settings > Privacy & Security > Microphone), then try again.');return}
+let ac=null;try{ac=new (window.AudioContext||window.webkitAudioContext)({sampleRate:48000})}catch(e){try{ac=new (window.AudioContext||window.webkitAudioContext)()}catch(e2){ac=null}}
+if(!ac){say('This browser cannot listen to the microphone. Try Chrome, or use the Sound Check phone app.');return}
+if(ac.state=='suspended'){try{ac.resume()}catch(e){}}      // has to start right here, while the button press still counts (Safari is strict about this)
+let st;try{const gp=navigator.mediaDevices.getUserMedia(Object.assign({audio:Object.assign({echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:{ideal:2}},micSel.value&&!micSel.hidden?{deviceId:{exact:micSel.value}}:{})}));
+ st=await Promise.race([gp,new Promise((_,rej)=>setTimeout(()=>rej(new Error('timeout')),25000))]);}
+catch(e){try{ac.close()}catch(x){}if(e&&e.message=='timeout'){say('The browser did not answer the microphone question. In Safari open Safari > Settings > Websites > Microphone and set 127.0.0.1 to Allow, then try again.')}else say('The microphone was not allowed. Allow it in the browser (or in System Settings > Privacy & Security > Microphone), then try again.');return}
 listMics();   // names are only available once the microphone is allowed
-let ac;try{ac=new (window.AudioContext||window.webkitAudioContext)({sampleRate:48000})}catch(e){ac=new (window.AudioContext||window.webkitAudioContext)()}
-if(ac.state=='suspended')await ac.resume();
+if(ac.state!='running'){try{await Promise.race([ac.resume(),new Promise(r=>setTimeout(r,2500))])}catch(e){}}
 const src=ac.createMediaStreamSource(st),proc=ac.createScriptProcessor(4096,2,1);const two=(st.getAudioTracks()[0].getSettings().channelCount||1)>=2;let inflight=0;
 proc.onaudioprocess=e=>{const x=e.inputBuffer.getChannelData(0);let s2=0;for(let i=0;i<x.length;i+=8)s2+=x[i]*x[i];
  const db=10*Math.log10(s2/(x.length/8)+1e-12);micLvl.textContent='mic '+Math.round(db+3)+' dB';
@@ -1600,19 +1603,20 @@ function alertNew(list){for(const r of list){if(!r.now||issSeen.has(r.title))con
  if(alertSnd.checked&&r.title.indexOf('Possible')!=0)beep();try{if(navigator.vibrate&&navigator.userActivation&&navigator.userActivation.hasBeenActive)navigator.vibrate(200)}catch(e){}}}
 // ----- room -----
 async function roomGo(){
-const T=t=>{rmt.append(el('div',new Date().toLocaleTimeString()+'  '+t))};
-rmt.textContent='';T('1. Button pressed (page revision R11).');
-try{
+const box=document.getElementById('rmt')||document.getElementById('rm')||document.body;
+const T=t=>{try{box.append(el('div',new Date().toLocaleTimeString()+'  '+t))}catch(e){}};
+try{bRoom.textContent='Starting...';bRoom.className='hot';box.textContent='';T('1. Button pressed.');
 const lr=lastLive&&lastLive.room;const s=lr&&lr.state;T('2. The app says the room check is: '+(s||'not known yet')+'.');
 if(s=='running'){T('3. Stopping the room check...');await api('roomstop',{});T('4. Stop sent.');return}
-rm.dataset.err='';rm.textContent='';rmBtn=1;bRoom.textContent='Starting...';bRoom.className='hot';
+rm.dataset.err='';rm.textContent='';rmBtn=1;
 const on=()=>!!(mic||micMacOn||window.SC_MIC_FAKE);T('3. Microphone is '+(on()?'on':'off')+'.');
-if(!on()){rm.append(el('div','Starting the microphone first. If your computer asks, press Allow.','card warn'));T('4. Starting the microphone...');try{await micToggle()}catch(e){T('Microphone problem: '+e)}await new Promise(r=>setTimeout(r,1500));rm.textContent='';T('5. Microphone is now '+(on()?'on':'still off')+'.')}
+if(!on()){rm.append(el('div','Starting the microphone first. If your computer asks, press Allow.','card warn'));T('4. Starting the microphone (the browser may ask you to allow it)...');try{await micToggle()}catch(e){T('Microphone problem: '+e)}await new Promise(r=>setTimeout(r,1500));rm.textContent='';T('5. Microphone is now '+(on()?'on':'still off')+(mic&&mic.ac?' (audio '+mic.ac.state+')':'')+'.');
+ if(!on()){const why=(document.getElementById('msg')||{}).innerText||'';rmBtn=0;bRoom.textContent='Run room check (30 s)';bRoom.className='';rm.append(el('div','The microphone did not start, so the room check cannot run. '+why,'card warn'));T('The room check was not started because the microphone is off.');return}}
 rm.append(el('div','Starting the room check. Pink noise fades in over 3 seconds. Keep the room quiet and press Stop if it is too loud.','card warn'));
 T('6. Asking the app to start the room check on: '+(odev.options[odev.selectedIndex]?odev.options[odev.selectedIndex].text:'default output')+', level '+olev.value+' dB...');
 await api('roomstart',{device:odev.value?+odev.value:null,level:+olev.value});T('7. The app said OK.');say('Room check running...');setTimeout(()=>{rmBtn=0},1500);
 setTimeout(()=>{const r=lastLive&&lastLive.room;T('8. Four seconds later the app reports: '+(r?r.state+(r.out?', playing through '+r.out:'')+(r.error?', problem: '+r.error:''):'nothing')+'.')},4000)
-}catch(e){rmBtn=0;bRoom.textContent='Run room check (30 s)';bRoom.className='';rm.textContent='';T('Problem: '+e);rm.append(el('div',String(e),'card warn'))}}
+}catch(e){rmBtn=0;bRoom.textContent='Run room check (30 s)';bRoom.className='';rm.textContent='';T('Problem: '+(e&&e.message||e));try{rm.append(el('div',String(e&&e.message||e),'card warn'))}catch(x){}}}
 function roomShow(r){if(r.state=='running'){bRoom.textContent='Stop ('+r.left+' s left)';bRoom.className='hot';rm.dataset.run='1';rm.dataset.err='';rm.textContent='';rm.append(el('div',r.out?('Playing pink noise through: '+r.out+' at '+r.lvl+' dB. If you hear nothing, raise the computer volume or choose another output.'):'Starting the room check...','card warn'));return}
 if(rm.dataset.run=='1'){rm.dataset.run='';if(r.state!='done')rm.textContent=''}
 if(rmBtn==0){bRoom.textContent='Run room check (30 s)';bRoom.className=''}
@@ -2090,6 +2094,7 @@ async function licGo(){licMsg.textContent='Checking...';try{LIC=await api('licen
 async function licRemove(){try{LIC=await api('licenceclear',{});licMsg.textContent='Licence removed from this computer.';licDraw()}catch(e){licMsg.textContent=String(e)}}
 window.addEventListener('load',licLoad);setInterval(licLoad,600000);
 async function beep(){rm.textContent='';rm.append(el('div','Playing a short beep...','card warn'));try{const j=await api('beeptest',{device:odev.value?+odev.value:null,level:+olev.value});rm.textContent='';rm.append(el('div',(j.out?'Played a 1 kHz beep through: '+j.out+'.':'Demo: no sound is played here. On the real app this plays a beep.')+' If you heard nothing, raise the computer volume, check it is not muted, or choose another output.','card ok'))}catch(e){rm.textContent='';rm.append(el('div',String(e),'card warn'))}}
+window.addEventListener('unhandledrejection',e=>{let b=document.getElementById('jsErr');if(!b){b=document.createElement('div');b.id='jsErr';b.style.cssText='position:fixed;left:0;right:0;bottom:0;z-index:99;background:#7a2a24;color:#fff;padding:6px 10px;font:12px system-ui';document.body.append(b)}b.textContent='Page problem: '+((e.reason&&e.reason.message)||e.reason)+' (a button did not finish). Tell Darren.'});
 window.addEventListener('error',e=>{let b=document.getElementById('jsErr');if(!b){b=document.createElement('div');b.id='jsErr';b.style.cssText='position:fixed;left:0;right:0;bottom:0;z-index:99;background:#7a2a24;color:#fff;padding:6px 10px;font:12px system-ui';document.body.append(b)}b.textContent='Page problem: '+e.message+' (line '+e.lineno+'). Tell Darren.'});
 let pinkOn=false;
 function pinkDraw(on,out,lvl){pinkOn=on;bPink.textContent=on?'Stop pink noise':'Play pink noise';bPink.className=on?'hot':'';if(on){rm.textContent='';rm.append(el('div','Playing pink noise through: '+out+' at '+lvl+' dB. Press Stop pink noise to end it. It fades in over 3 seconds. If you hear nothing, raise the computer volume or choose another output.','card warn'))}}
@@ -2099,6 +2104,7 @@ async function pinkToggle(){if(pinkOn){try{await api('pinkoff',{})}catch(e){}pin
   if(!j.out){rm.textContent='';rm.append(el('div','Demo: no sound is played here. On the real app this plays pink noise until you press Stop.','card ok'));return}
   pinkDraw(true,j.out,j.lvl)}catch(e){rm.textContent='';rm.append(el('div',String(e),'card warn'))}}
 function pinkSync(p){if(!p)return;if(pinkOn&&!p.on){pinkDraw(false);rm.textContent=''}else if(!pinkOn&&p.on)pinkDraw(true,p.out,p.lvl)}
+document.addEventListener('pointerdown',()=>{try{if(mic&&mic.ac&&mic.ac.state=='suspended')mic.ac.resume()}catch(e){}},true);
 let quitArm=0,quitGone=false;
 async function quitApp(){const qb=document.getElementById('bQuit');if(!qb||quitGone)return;
  if(!quitArm){quitArm=1;qb.textContent='Quit? Tap again';qb.className='mini hot';setTimeout(()=>{quitArm=0;const b=document.getElementById('bQuit');if(b&&!quitGone){b.textContent='Quit';b.className='mini'}},4000);return}
