@@ -1048,7 +1048,7 @@ def licence_clear(d):
     LIC.clear(); _lic_write({}); return lic_status()
 
 LIC.update(_lic_read())
-APP_REV = "R16"
+APP_REV = "R17"
 def ping(d): return {"app": "soundcheck", "rev": APP_REV}
 def quit_app(d):
     print("Quit pressed in the page. Goodbye.")
@@ -1319,6 +1319,7 @@ body.gfull #loudPanel,body.gfull #splPanel{display:none!important}
 #licBuy{color:#0d1517;background:var(--teal);border-radius:6px;padding:7px 12px;text-decoration:none;font-weight:600;display:inline-block}
 body.licfree #licSum{border-color:var(--amber);color:var(--amber)}
 </style>
+<div id=rcBox hidden style="position:fixed;left:50%;top:64px;transform:translateX(-50%);z-index:95;background:#1f252a;border:2px solid #5fc6b8;border-radius:12px;padding:12px 16px;width:min(580px,94vw);box-shadow:0 8px 30px #000b;font:15px/1.4 system-ui;color:#e6ecef"><div style="display:flex;justify-content:space-between;gap:12px;align-items:center"><b>Room check <span style="font-weight:400;color:#8d9aa3">(page R17)</span></b><span><button id=rcStop class=mini onclick="api('roomstop',{}).catch(()=>{})">Stop</button> <button class=mini onclick="rcBox.hidden=true">Close</button></span></div><div id=rcStat style="font-size:18px;margin:8px 0">Starting...</div><div id=rcLog style="font-size:12px;color:#9fb0b8"></div></div>
 <div id=top><span class=brand><svg class=logo width=22 height=22 viewBox="0 0 24 24" aria-hidden=true><path d="M12 2l-5 7h3l-4 6h4l-3 5h10l-3-5h4l-4-6h3z" fill="#5fc6b8"/><rect x=11 y=19 width=2 height=3 fill="#8a6d4b"/></svg><b>Sound Check</b></span><span id=dot>connecting</span><span id=demoPill hidden></span>
 <select id=ch hidden></select><span class=sp></span>
 <button class=pri onclick=check()>Check this channel (10 s)</button><button id=bMic onclick=micToggle() title="Use this device's microphone instead of the mixer, for a quick sound check">&#127908; Listen</button><span id=micLvl class=mute></span>
@@ -1408,7 +1409,7 @@ body.licfree #licSum{border-color:var(--amber);color:var(--amber)}
 <div class=row2><button class=pri onclick=repPrint()>Print or save as PDF</button><button onclick=repSave()>Save report (.html)</button><button onclick=repCsv()>Save numbers (.csv)</button></div>
 <div class=mute style="font-size:11px">The report includes the graph, levels, loudness, the sound level log, line check, problems and changes made. Choose Save as PDF in the print window.</div></section>
 
-<section data-g=more class=panel id=aboutPanel><h3>About</h3><div><b>Sound Check</b> version 1.0 (build 1)</div><div class=mute id=codeRev>Code revision: R16 (22 Dec 2026): Safari microphone fix, opens with no Terminal window, Quit button, start page in the browser, room check button renamed, no page caching, shows each step</div><div class=mute>Built by Darren Morgan.<br>&copy; 2026 Darren Morgan, PP Records UK. All rights reserved.<br>Not affiliated with, or endorsed by, Behringer, Midas or Music Tribe. Behringer, Midas and X Air are trademarks of their owners.</div></section>
+<section data-g=more class=panel id=aboutPanel><h3>About</h3><div><b>Sound Check</b> version 1.0 (build 1)</div><div class=mute id=codeRev>Code revision: R17 (22 Dec 2026): room check status box, Safari microphone fix, opens with no Terminal window, Quit button, start page in the browser, room check button renamed, no page caching, shows each step</div><div class=mute>Built by Darren Morgan.<br>&copy; 2026 Darren Morgan, PP Records UK. All rights reserved.<br>Not affiliated with, or endorsed by, Behringer, Midas or Music Tribe. Behringer, Midas and X Air are trademarks of their owners.</div></section>
 <details data-g=more class=panel><summary>Room check with pink noise</summary>
 <div class=mute>Plays pink noise through the PA, so warn people first. Put a measurement microphone where the audience sits, start listening with Check this channel, and keep the fader down until you hear it at a safe level.</div>
 <div class=row><select id=odev></select><label class=ctl>Level <input id=olev type=number min=-60 max=-15 value=-35 style=width:4.5em> dB</label>
@@ -1602,23 +1603,26 @@ function alertNew(list){for(const r of list){if(!r.now||issSeen.has(r.title))con
  alertBar.hidden=false;alertBar.textContent='';alertBar.append(el('b','Problem: '+r.title+'.'),el('span',r.detail));const x=el('button','Dismiss');x.onclick=()=>{alertBar.hidden=true};alertBar.append(x);
  if(alertSnd.checked&&r.title.indexOf('Possible')!=0)beep();try{if(navigator.vibrate&&navigator.userActivation&&navigator.userActivation.hasBeenActive)navigator.vibrate(200)}catch(e){}}}
 // ----- room -----
+function rcSet(t){try{rcStat.textContent=t;rcBox.hidden=false}catch(e){}}
 async function roomGo(){
+window.__rgT=Date.now();rcSet('Room check button pressed. Starting...');try{rcLog.textContent=''}catch(e){}
 const box=document.getElementById('rmt')||document.getElementById('rm')||document.body;
-const T=t=>{try{box.append(el('div',new Date().toLocaleTimeString()+'  '+t))}catch(e){}};
+const T=t=>{const line=new Date().toLocaleTimeString()+'  '+t;try{box.append(el('div',line))}catch(e){}try{rcLog.append(el('div',line))}catch(e){}};
 try{bRoom.textContent='Starting...';bRoom.className='hot';box.textContent='';T('1. Button pressed.');
 const lr=lastLive&&lastLive.room;const s=lr&&lr.state;T('2. The app says the room check is: '+(s||'not known yet')+'.');
-if(s=='running'){T('3. Stopping the room check...');await api('roomstop',{});T('4. Stop sent.');return}
+if(s=='running'){T('3. Stopping the room check...');await api('roomstop',{});T('4. Stop sent.');rcSet('Stopped.');return}
 rm.dataset.err='';rm.textContent='';rmBtn=1;
 const on=()=>!!(mic||micMacOn||window.SC_MIC_FAKE);T('3. Microphone is '+(on()?'on':'off')+'.');
-if(!on()){rm.append(el('div','Starting the microphone first. If your computer asks, press Allow.','card warn'));T('4. Starting the microphone (the browser may ask you to allow it)...');try{await micToggle()}catch(e){T('Microphone problem: '+e)}await new Promise(r=>setTimeout(r,1500));rm.textContent='';T('5. Microphone is now '+(on()?'on':'still off')+(mic&&mic.ac?' (audio '+mic.ac.state+')':'')+'.');
- if(!on()){const why=(document.getElementById('msg')||{}).innerText||'';rmBtn=0;bRoom.textContent='Run room check (30 s)';bRoom.className='';rm.append(el('div','The microphone did not start, so the room check cannot run. '+why,'card warn'));T('The room check was not started because the microphone is off.');return}}
+if(!on()){rcSet('Starting the microphone. If the browser asks, press Allow.');rm.append(el('div','Starting the microphone first. If your computer asks, press Allow.','card warn'));T('4. Starting the microphone (the browser may ask you to allow it)...');try{await micToggle()}catch(e){T('Microphone problem: '+e)}await new Promise(r=>setTimeout(r,1500));rm.textContent='';T('5. Microphone is now '+(on()?'on':'still off')+(mic&&mic.ac?' (audio '+mic.ac.state+')':'')+'.');
+ if(!on()){const why=(document.getElementById('msg')||{}).innerText||'';rmBtn=0;bRoom.textContent='Run room check (30 s)';bRoom.className='';rcSet('The microphone did not start, so the room check cannot run. '+why);rm.append(el('div','The microphone did not start, so the room check cannot run. '+why,'card warn'));T('The room check was not started because the microphone is off.');return}}
 rm.append(el('div','Starting the room check. Pink noise fades in over 3 seconds. Keep the room quiet and press Stop if it is too loud.','card warn'));
+rcSet('Starting the room check. Pink noise fades in over 3 seconds. Keep the room quiet.');
 T('6. Asking the app to start the room check on: '+(odev.options[odev.selectedIndex]?odev.options[odev.selectedIndex].text:'default output')+', level '+olev.value+' dB...');
 await api('roomstart',{device:odev.value?+odev.value:null,level:+olev.value});T('7. The app said OK.');say('Room check running...');setTimeout(()=>{rmBtn=0},1500);
 setTimeout(()=>{const r=lastLive&&lastLive.room;T('8. Four seconds later the app reports: '+(r?r.state+(r.out?', playing through '+r.out:'')+(r.error?', problem: '+r.error:''):'nothing')+'.')},4000)
-}catch(e){rmBtn=0;bRoom.textContent='Run room check (30 s)';bRoom.className='';rm.textContent='';T('Problem: '+(e&&e.message||e));try{rm.append(el('div',String(e&&e.message||e),'card warn'))}catch(x){}}}
-function roomShow(r){if(r.state=='running'){bRoom.textContent='Stop ('+r.left+' s left)';bRoom.className='hot';rm.dataset.run='1';rm.dataset.err='';rm.textContent='';rm.append(el('div',r.out?('Playing pink noise through: '+r.out+' at '+r.lvl+' dB. If you hear nothing, raise the computer volume or choose another output.'):'Starting the room check...','card warn'));return}
-if(rm.dataset.run=='1'){rm.dataset.run='';if(r.state!='done')rm.textContent=''}
+}catch(e){rmBtn=0;bRoom.textContent='Run room check (30 s)';bRoom.className='';rm.textContent='';T('Problem: '+(e&&e.message||e));rcSet('Problem: '+(e&&e.message||e));try{rm.append(el('div',String(e&&e.message||e),'card warn'))}catch(x){}}}
+function roomShow(r){if(r.state=='running'){rcSet((r.out?'Playing pink noise through '+r.out+'. ':'Starting. ')+r.left+' seconds left. Keep the room quiet.');bRoom.textContent='Stop ('+r.left+' s left)';bRoom.className='hot';rm.dataset.run='1';rm.dataset.err='';rm.textContent='';rm.append(el('div',r.out?('Playing pink noise through: '+r.out+' at '+r.lvl+' dB. If you hear nothing, raise the computer volume or choose another output.'):'Starting the room check...','card warn'));return}
+if(rm.dataset.run=='1'){rm.dataset.run='';rcSet(r.state=='done'?'Room check finished. The result is under the button in More, Room check.':(r.error?'Problem: '+r.error:'Stopped.'));if(r.state!='done')rm.textContent=''}
 if(rmBtn==0){bRoom.textContent='Run room check (30 s)';bRoom.className=''}
 if(r.error&&rm.dataset.err!==r.error){rm.dataset.err=r.error;rm.textContent='';say(r.error);rm.append(el('div','The room check could not play the sound: '+r.error,'card warn'))}
 if(r.state=='done'&&r.result&&rm.dataset.done!=JSON.stringify(r.result)){rm.dataset.done=JSON.stringify(r.result);rm.textContent='';say('Room check finished.');
@@ -2105,6 +2109,7 @@ async function pinkToggle(){if(pinkOn){try{await api('pinkoff',{})}catch(e){}pin
   pinkDraw(true,j.out,j.lvl)}catch(e){rm.textContent='';rm.append(el('div',String(e),'card warn'))}}
 function pinkSync(p){if(!p)return;if(pinkOn&&!p.on){pinkDraw(false);rm.textContent=''}else if(!pinkOn&&p.on)pinkDraw(true,p.out,p.lvl)}
 document.addEventListener('pointerdown',()=>{try{if(mic&&mic.ac&&mic.ac.state=='suspended')mic.ac.resume()}catch(e){}},true);
+try{bRoom.addEventListener('click',()=>{if(Date.now()-(window.__rgT||0)>800)roomGo()})}catch(e){}
 let quitArm=0,quitGone=false;
 async function quitApp(){const qb=document.getElementById('bQuit');if(!qb||quitGone)return;
  if(!quitArm){quitArm=1;qb.textContent='Quit? Tap again';qb.className='mini hot';setTimeout(()=>{quitArm=0;const b=document.getElementById('bQuit');if(b&&!quitGone){b.textContent='Quit';b.className='mini'}},4000);return}
