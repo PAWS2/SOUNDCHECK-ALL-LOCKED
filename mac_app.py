@@ -1,6 +1,6 @@
 """Sound Check 1.0 (build 1). Built by Darren Morgan. Copyright (c) 2026 Darren Morgan, PP Records UK. All rights reserved.
 Double-click starter: asks the questions, then runs Sound Check."""
-import sys, os, re, json, secrets, socket, struct, subprocess, threading, time, webbrowser
+import sys, os, re, json, html, secrets, socket, struct, subprocess, threading, time, webbrowser, urllib.request
 from urllib.parse import urlparse, parse_qs
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 try: sys.stdout.reconfigure(encoding="utf-8", errors="replace")   # Windows consoles are not UTF-8 by default
@@ -8,7 +8,7 @@ except Exception: pass
 COMPUTER = "Mac" if sys.platform == "darwin" else "computer"
 
 models = ("XR12", "XR16", "XR18", "X18", "MR12", "MR18")
-REVISION = "R13"
+REVISION = "R14"
 TITLE = "Sound Check (" + REVISION + ")"
 
 def _osc(addr):
@@ -170,14 +170,10 @@ def choose(open_browser=True, notice=""):
     Handler.token, Handler.box, Handler.done, Handler.port = token, box, done, port
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{port}"
-    if open_browser:
-        opened = False
-        try:
-            if sys.platform == "darwin": opened = subprocess.run(["open", url], timeout=8).returncode == 0
-            else: opened = webbrowser.open(url)
-        except Exception: opened = False
-        if not opened:
-            srv.shutdown(); srv.server_close(); return None
+    global CHOOSER_PORT
+    CHOOSER_PORT = port
+    if open_browser and not open_url(url):
+        srv.shutdown(); srv.server_close(); return None
     print("The start page is open in your browser. Choose how to start there.")
     print("If you cannot see it, open this address in Safari or Chrome:  " + url)
     try:
@@ -187,6 +183,53 @@ def choose(open_browser=True, notice=""):
     time.sleep(0.4)                                   # let the page get its answer
     srv.shutdown(); srv.server_close()
     return box["ip"], box["model"], box["phone"]
+
+
+HEADLESS = bool(os.environ.get("SOUNDCHECK_HEADLESS"))      # started by double-clicking the Mac app: no Terminal window, no typing
+CHOOSER_PORT = None
+
+def open_url(url):
+    """Opens a page in the person's own browser. True if it worked."""
+    try:
+        if sys.platform == "darwin": return subprocess.run(["open", url], timeout=8).returncode == 0
+        return bool(webbrowser.open(url))
+    except Exception: return False
+
+def find_running():
+    """Is Sound Check (this same revision) already open? Returns (port, 'app' or 'chooser'), or None."""
+    for p in range(8765, 8785):
+        try:
+            with socket.create_connection(("127.0.0.1", p), 0.2): pass
+        except OSError: continue
+        try:
+            req = urllib.request.Request(f"http://127.0.0.1:{p}/api/ping", data=b"{}", headers={"X-Stagehand": "1"}, method="POST")
+            with urllib.request.urlopen(req, timeout=1.5) as r: j = json.loads(r.read())
+            if j.get("app") == "soundcheck" and j.get("rev") == REVISION: return p, "app"
+        except Exception: pass
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{p}/", timeout=1.5) as r:
+                if b"sc-chooser" in r.read(4000): return p, "chooser"
+        except Exception: pass
+    return None
+
+def serve_message(title, text, seconds=180):
+    """If Sound Check cannot start, show why in the browser page that is waiting (there is no Terminal window to read)."""
+    page = ("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>Sound Check</title>"
+            "<body style='margin:0;background:#161a1e;color:#e6ecef;font:18px/1.45 -apple-system,system-ui,sans-serif'><main style='max-width:620px;margin:40px auto;padding:0 18px'>"
+            f"<h1>{html.escape(title)}</h1><p>{html.escape(text)}</p><p style='color:#9fb0b8'>Close this tab. To try again, open Sound Check again.</p></main>").encode()
+    class M(BaseHTTPRequestHandler):
+        def log_message(self, *a): pass
+        def do_GET(self):
+            self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8"); self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(page))); self.end_headers(); self.wfile.write(page)
+    srv = None
+    for p in ([CHOOSER_PORT] if CHOOSER_PORT else []) + list(range(8765, 8785)):
+        try: srv = ThreadingHTTPServer(("127.0.0.1", p), M); break
+        except OSError: continue
+    if srv is None: return
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    time.sleep(seconds)
+    srv.shutdown(); srv.server_close()
 
 # ---------- the old way: typing in the window (used when boxes are not possible) ----------
 def ask_text():
@@ -216,18 +259,32 @@ def ask_text():
     return ip, model, phone
 
 def main():
-    res = None
-    # A person sitting at the computer gets the start page. The build test feeds answers by pipe, so it uses the typed questions.
-    if sys.stdin.isatty() and not os.environ.get("SOUNDCHECK_TEXT") and not os.environ.get("SOUNDCHECK_NO_BROWSER"):
-        print("Sound Check " + REVISION + ". " + "Built by Darren Morgan.")
-        try: res = choose(notice="Sound Check version 1.0 (build 1). Built by Darren Morgan. Copyright (c) 2026 Darren Morgan, PP Records UK. All rights reserved.")
+    res = None; paged = False
+    if HEADLESS:
+        try: sys.stdout.reconfigure(line_buffering=True); sys.stderr.reconfigure(line_buffering=True)
+        except Exception: pass
+        print("Sound Check " + REVISION + " starting (no window mode).")
+        run = find_running()
+        if run:
+            print("Sound Check is already open on port", run[0], "- showing it again.")
+            open_url(f"http://127.0.0.1:{run[0]}"); sys.exit(0)
+    # A person at the computer gets the start page. The build test feeds answers by pipe, so it uses the typed questions.
+    if HEADLESS or (sys.stdin.isatty() and not os.environ.get("SOUNDCHECK_TEXT") and not os.environ.get("SOUNDCHECK_NO_BROWSER")):
+        if not HEADLESS: print("Sound Check " + REVISION + ". Built by Darren Morgan.")
+        try: res = choose(open_browser=not os.environ.get("SOUNDCHECK_NO_BROWSER"), notice="Sound Check version 1.0 (build 1). Built by Darren Morgan. Copyright (c) 2026 Darren Morgan, PP Records UK. All rights reserved.")
         except KeyboardInterrupt: print("Closed. Goodbye."); sys.exit(0)
-        except Exception as e: print("Could not show the start page (" + str(e)[:80] + "). Using the typed questions instead."); res = None
-        if res: os.environ["SOUNDCHECK_NO_BROWSER"] = "1"      # the open start page switches to Sound Check by itself
+        except Exception as e: print("Could not show the start page (" + str(e)[:80] + ")."); res = None
+        if res: paged = True; os.environ["SOUNDCHECK_NO_BROWSER"] = "1"      # the open start page switches to Sound Check by itself
+        elif HEADLESS: print("No start page possible, starting the demo."); res = ("demo", "XR18", False)
     if res is None: res = ask_text()
     ip, model, phone = res
     sys.argv = ["soundcheck", ip, model] + (["--lan"] if phone else [])
-    print("Keep this window open. Close it to quit.")
-    import soundcheck
+    if not HEADLESS: print("Keep this window open. Close it to quit.")
+    try: import soundcheck
+    except (SystemExit, Exception) as e:
+        why = (str(e.code) if e.code not in (None, 0) else "") if isinstance(e, SystemExit) else str(e)
+        if why: print(why)
+        if paged and why: serve_message("Sound Check could not start", why)
+        raise
 
 if __name__ == "__main__": main()

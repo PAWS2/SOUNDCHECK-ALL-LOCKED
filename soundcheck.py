@@ -1048,7 +1048,13 @@ def licence_clear(d):
     LIC.clear(); _lic_write({}); return lic_status()
 
 LIC.update(_lic_read())
-m.LOOPBACK_ONLY.update({"/api/licenceset", "/api/licenceclear"})     # only the computer itself may change the licence
+APP_REV = "R14"
+def ping(d): return {"app": "soundcheck", "rev": APP_REV}
+def quit_app(d):
+    print("Quit pressed in the page. Goodbye.")
+    threading.Timer(0.6, lambda: os._exit(0)).start()      # lets the page get its answer first
+    return {}
+m.LOOPBACK_ONLY.update({"/api/licenceset", "/api/licenceclear", "/api/quit"})     # only the computer itself may change the licence
 
 _old_end_headers = m.Handler.end_headers
 def _end_headers_nocache(self):
@@ -1057,7 +1063,7 @@ def _end_headers_nocache(self):
 m.Handler.end_headers = _end_headers_nocache
 
 m.EXTRA.update({
-    "/api/beeptest": beep_test, "/api/pinkon": pink_on, "/api/pinkoff": pink_off, "/api/licence": licence_api, "/api/licenceset": licence_set, "/api/licenceclear": licence_clear,
+    "/api/ping": ping, "/api/quit": quit_app, "/api/beeptest": beep_test, "/api/pinkon": pink_on, "/api/pinkoff": pink_off, "/api/licence": licence_api, "/api/licenceset": licence_set, "/api/licenceclear": licence_clear,
     "/api/pcm": mic_pcm, "/api/cal": cal_set, "/api/avgtime": avg_time, "/api/liveresp": live_response, "/api/issuesclear": issues_clear, "/api/micstop": mic_stop, "/api/micmac": mic_mac,
     "/api/live": live, "/api/preview": preview, "/api/ringmode": ringmode, "/api/gain": gain_check,
     "/api/gainset": gain_set, "/api/applycuts": apply_cuts, "/api/undo2": undo, "/api/undoall": undo_all, "/api/actlog": act_log,
@@ -1317,7 +1323,7 @@ body.licfree #licSum{border-color:var(--amber);color:var(--amber)}
 <select id=ch hidden></select><span class=sp></span>
 <button class=pri onclick=check()>Check this channel (10 s)</button><button id=bMic onclick=micToggle() title="Use this device's microphone instead of the mixer, for a quick sound check">&#127908; Listen</button><span id=micLvl class=mute></span>
 <details id=licMenu class=pop><summary id=licSum>Licence &#9662;</summary><div class=popbox><div id=licBody class=mute></div><div class=row id=licRow><input type=text id=licKey placeholder="Paste your licence key" autocomplete=off autocapitalize=off autocorrect=off spellcheck=false><button class=pri onclick=licGo()>Unlock</button></div><div id=licMsg class=mute></div><div class=row><a id=licBuy target=_blank rel=noopener>Buy Sound Check</a><button id=licOff onclick=licRemove() class=mini>Remove from this computer</button></div></div></details>
-<details id=shareMenu class=pop hidden><summary>Share &#9662;</summary><div class=popbox style="min-width:340px;max-width:420px"><label class=sw><input type=checkbox id=shareOn> Show on an iPad or iPhone</label><div id=shareBody class=mute></div></div></details>
+<button id=bQuit class=mini hidden onclick=quitApp() title="Closes Sound Check completely">Quit</button><details id=shareMenu class=pop hidden><summary>Share &#9662;</summary><div class=popbox style="min-width:340px;max-width:420px"><label class=sw><input type=checkbox id=shareOn> Show on an iPad or iPhone</label><div id=shareBody class=mute></div></div></details>
 <details id=inMenu class=pop><summary>Input &#9662;</summary><div class=popbox><label class=ctl id=lblDev>Audio device <select id=dev title="Audio input"></select></label><span id=lblInp><label class=ctl>Input <input id=inp type=number min=1 value=1 style=width:4em></label></span><label class=ctl id=lblMic>Microphone <select id=micSel title="Microphone in this browser: the built-in one, or a USB mic you plug in" hidden></select></label><span class=mute id=inNote>Used by Check this channel and by Listen on this computer.</span></div></details>
 <button id=bUndo onclick=undo() style="display:none">Undo</button><label class=sw id=allowLbl title="Off: this app only reads from the mixer. On: it can change the mixer."><span id=allowIc>&#128274;</span><input type=checkbox id=allow onchange="licGate();sync()"> <span>Allow changes</span><b id=writeBadge hidden>CHANGES ON</b></label><button id=bStage class=mini title="Stage mode (G): big readouts, only the essentials" aria-label="Stage mode">Stage</button><button id=bKeys class=mini title="Keyboard shortcuts (H)" aria-label="Keyboard shortcuts">?</button><button id=bTheme class=mini title="Theme: dark, light or night (red)" aria-label=Theme><svg width=16 height=16 viewBox="0 0 16 16"><circle cx=8 cy=8 r=6.5 fill=none stroke=currentColor stroke-width=1.5 /><path d="M8 1.5a6.5 6.5 0 0 0 0 13z" fill=currentColor /></svg></button></div>
 <div id=app><aside id=colL><div class=lh>Channels</div><button onclick="ch.selectedIndex=(ch.selectedIndex+1)%ch.length;pick()">Next channel &rsaquo;</button><div id=chs></div><div id=srcNote class=mute></div><label class=ctl id=lblShape>This channel is <select id=shape title="What this channel is. Chosen from the channel name; change it if it is wrong."><option value=vocal>Lead vocal<option value=backing>Backing vocal<option value=speech>Speech<option value=kick>Kick drum<option value=snare>Snare<option value=toms>Toms<option value=hihat>Hi-hat<option value=overheads>Overheads<option value=percussion>Percussion<option value=bass>Bass<option value=guitar>Electric guitar<option value=acoustic>Acoustic guitar<option value=keys>Keys<option value=piano>Piano<option value=organ>Organ<option value=synth>Synth<option value=accordion>Accordion<option value=strings>Strings<option value=violin>Violin<option value=cello>Cello<option value=banjo>Banjo / mandolin<option value=brass>Brass<option value=trumpet>Trumpet<option value=sax>Saxophone<option value=woodwind>Flute / clarinet<option value=harmonica>Harmonica<option value=choir>Choir<option value=room>Room / ambient mic<option value=track>Backing track / playback<option value=fx>FX return<option value=full>Full mix</select></label></aside>
@@ -1402,7 +1408,7 @@ body.licfree #licSum{border-color:var(--amber);color:var(--amber)}
 <div class=row2><button class=pri onclick=repPrint()>Print or save as PDF</button><button onclick=repSave()>Save report (.html)</button><button onclick=repCsv()>Save numbers (.csv)</button></div>
 <div class=mute style="font-size:11px">The report includes the graph, levels, loudness, the sound level log, line check, problems and changes made. Choose Save as PDF in the print window.</div></section>
 
-<section data-g=more class=panel id=aboutPanel><h3>About</h3><div><b>Sound Check</b> version 1.0 (build 1)</div><div class=mute id=codeRev>Code revision: R13 (22 Dec 2026): start page in the browser, room check button renamed, no page caching, shows each step</div><div class=mute>Built by Darren Morgan.<br>&copy; 2026 Darren Morgan, PP Records UK. All rights reserved.<br>Not affiliated with, or endorsed by, Behringer, Midas or Music Tribe. Behringer, Midas and X Air are trademarks of their owners.</div></section>
+<section data-g=more class=panel id=aboutPanel><h3>About</h3><div><b>Sound Check</b> version 1.0 (build 1)</div><div class=mute id=codeRev>Code revision: R14 (22 Dec 2026): opens with no Terminal window, Quit button, start page in the browser, room check button renamed, no page caching, shows each step</div><div class=mute>Built by Darren Morgan.<br>&copy; 2026 Darren Morgan, PP Records UK. All rights reserved.<br>Not affiliated with, or endorsed by, Behringer, Midas or Music Tribe. Behringer, Midas and X Air are trademarks of their owners.</div></section>
 <details data-g=more class=panel><summary>Room check with pink noise</summary>
 <div class=mute>Plays pink noise through the PA, so warn people first. Put a measurement microphone where the audience sits, start listening with Check this channel, and keep the fader down until you hear it at a safe level.</div>
 <div class=row><select id=odev></select><label class=ctl>Level <input id=olev type=number min=-60 max=-15 value=-35 style=width:4.5em> dB</label>
@@ -2093,6 +2099,10 @@ async function pinkToggle(){if(pinkOn){try{await api('pinkoff',{})}catch(e){}pin
   if(!j.out){rm.textContent='';rm.append(el('div','Demo: no sound is played here. On the real app this plays pink noise until you press Stop.','card ok'));return}
   pinkDraw(true,j.out,j.lvl)}catch(e){rm.textContent='';rm.append(el('div',String(e),'card warn'))}}
 function pinkSync(p){if(!p)return;if(pinkOn&&!p.on){pinkDraw(false);rm.textContent=''}else if(!pinkOn&&p.on)pinkDraw(true,p.out,p.lvl)}
+let quitArm=0;
+async function quitApp(){if(!quitArm){quitArm=1;bQuit.textContent='Quit? Tap again';bQuit.className='mini hot';setTimeout(()=>{quitArm=0;bQuit.textContent='Quit';bQuit.className='mini'},4000);return}
+ try{await api('quit',{})}catch(e){}document.body.innerHTML='<div style="max-width:560px;margin:60px auto;padding:0 18px;font:20px/1.5 system-ui;color:#e6ecef"><h2>Sound Check has quit.</h2><p>You can close this tab. To use it again, open Sound Check again.</p></div>'}
+try{if(['127.0.0.1','localhost'].includes(location.hostname)&&!window.SC_DEMO&&location.protocol=='http:')bQuit.hidden=false}catch(e){}
 </script>"""
 
 m.run()
